@@ -34,7 +34,8 @@
     "MAX",
     "INDEX",
     "TODAY",
-    "MATCH"
+    "MATCH",
+    "COUNTIF"
   ],
   "sheets": [
     {
@@ -416,7 +417,7 @@
       "message": "Servicio vencido. Detener y hacer Preventiva."
     },
     "servicio_proximo": {
-      "when": "1 <= restantes <= 50",
+      "when": "0 < restantes <= 50",
       "level": "warning",
       "color": "yellow",
       "message": "Programar servicio."
@@ -485,11 +486,15 @@
     }
   },
   "claude_instructions": "Valida equipo contra Maestra. Nunca inventes horómetros. Devuelve registros en tabla A-N con G=F-E. Usa solo funciones compatibles. Español Chile.",
-  "lastAudit": "2026-10-26",
+  "lastAudit": "2026-12-18",
   "fixes": [
     "Jornada Mañana sin backslash",
     "Resumen A7=Maestra!B8 y A12=Maestra!B13 restauradas",
-    "Code.gs getEquiposMaestra fila por fila, pintura por x.fila, guard onEdit, placeholder apikey detectado"
+    "Code.gs getEquiposMaestra fila por fila, pintura por x.fila, guard onEdit, placeholder apikey detectado",
+    "v2.1.1: listas con mensaje de error activo, validación de tipo en fechas/horómetros/voltaje y nombre único en Maestra",
+    "v2.1.1: formato condicional G>24 y semáforo H ignoran celdas vacías; amarillo cubre 0 < restantes <= 50",
+    "v2.1.1: Resumen B con formato número (no fecha), G/H con 1 decimal",
+    "v2.1.1: Code.gs valida pegados de varias filas, limpia filas borradas, valida fecha y jornada, retroceso por fecha y validarTodo con una sola lectura"
   ],
   "notifications": {
     "email_alerta": "MILENKOILIC@GMAIL.COM",

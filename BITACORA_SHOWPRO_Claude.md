@@ -77,10 +77,10 @@ Totales (filas 507-510): `=SUMIF(C5:C504,'1_MAESTRA_Equipos'!B5,G5:G504)` por ca
 | E | Horas últimos 30 días | `=IF(A4="","",SUMIFS(G5:G504,C5:C504,A4,A5:A504,">="&TODAY()-30))` |
 | F | Última Preventiva | Igual que D pero con condición `*(H="Preventiva")`. Si 0 → `"Sin registro"` |
 | G | Horas desde servicio | `=IF(A4="","",IF(C4="Sin movimientos",0,IF(ISNUMBER(F4),D4-F4,D4-Maestra!E5)))` |
-| H | Horas restantes | `=IF(A4="","",B4-G4)` con semáforo: `>50` verde, `1-50` amarillo, `<=0` rojo |
+| H | Horas restantes | `=IF(A4="","",B4-G4)` con semáforo: `>50` verde, `>0 y <=50` amarillo, `<=0` rojo (celdas vacías sin color) |
 
 ## 5. Compatibilidad Excel + Google Sheets
-Permitido: `IF, AND, OR, ISNUMBER, IFERROR, SUM, SUMIF, SUMIFS, MAX, INDEX, TODAY, MATCH`.
+Permitido: `IF, AND, OR, ISNUMBER, IFERROR, SUM, SUMIF, SUMIFS, MAX, INDEX, TODAY, MATCH, COUNTIF` (COUNTIF solo en la validación de nombre único de la Maestra).
 Prohibido: `MAXIFS, MINIFS, XLOOKUP, XMATCH, FILTER, SORT, UNIQUE, LET, LAMBDA, SEQUENCE, TEXTJOIN, AGGREGATE`, tablas estructuradas, macros VBA, scripts.
 Archivo: `.xlsx` sin macros. Validaciones por rango fijo (`$B$5:$B$14`), no rangos dinámicos con `OFFSET`. Formatos número/fecha estándar. Filtros nativos. Import a Sheets: Subir > Abrir > Guardar como hoja de Google.
 
@@ -99,6 +99,13 @@ Archivo: `.xlsx` sin macros. Validaciones por rango fijo (`$B$5:$B$14`), no rang
 - [x] Code.gs pinta semáforo por `x.fila` real (antes por índice filtrado, fallaba si se saltaba una fila de Maestra).
 - [x] Code.gs `onEdit` con guarda `if(!e||!e.range)` y `enviarWhatsApp` detecta placeholder `PEGUE_AQUI`.
 - [x] Fórmulas solo con `IF, MAX, INDEX, SUMIFS, TODAY, ISNUMBER` (sin MAXIFS/XLOOKUP/FILTER). Verificado en Excel y Sheets.
+
+### Ratificación v2.1.1 (2026-12-18)
+- [x] Listas D/H/I/J/L de Bitácora y H de Maestra ahora rechazan texto fuera de lista (antes `showErrorMessage=0`: aceptaban cualquier texto y un "preventiva " mal escrito no contaba en Resumen F).
+- [x] Validación de tipo: A fecha, E/F número ≥0, K 0–30 V; Maestra B nombre único (`COUNTIF`), E número, F entero >0, G fecha.
+- [x] Formato condicional G>24 y semáforo H: en Excel `""` (texto) > número es VERDADERO y pintaba filas vacías; ahora con `ISNUMBER`. Amarillo cubre 0 < restantes ≤ 50 (antes 0,1–0,9 quedaba sin color).
+- [x] Resumen B (intervalo) tenía formato fecha (250 se veía `06-sep-1900`); ahora `#,##0`. G/H con 1 decimal.
+- [x] Code.gs: valida cada fila de un pegado múltiple, limpia marca roja al borrar fila, valida A Fecha y D Jornada, "retroceso" compara solo contra registros anteriores por fecha (cargar atrasados ya no da falso error), `validarTodo` lee la hoja una vez (antes ~1.500 lecturas, riesgo de timeout 6 min), log de HTTP ≠200 en WhatsApp.
 
 ## 8. Prompt rápido para copiar en Claude
 ```
