@@ -76,28 +76,51 @@ function onEdit(e) {
   if (!e || !e.range) return;
   const sh = e.range.getSheet();
   if (sh.getName() !== CONFIG.HOJA_BITACORA) return;
-  const row = e.range.getRow();
-  if (row < 5 || row > 504) return;
-  validarFila(row, true);
+  // Un pegado puede cubrir varias filas: validar cada fila tocada dentro de 5..504
+  const primera = Math.max(5, e.range.getRow());
+  const ultima = Math.min(504, e.range.getLastRow());
+  if (primera > ultima) return;
+  const ctx = cargarContexto();
+  for (let row = primera; row <= ultima; row++) validarFila(row, true, ctx);
 }
 
-function validarFila(row, avisar) {
+// Lee Maestra + Bitácora una sola vez (evita 500 lecturas en validarTodo)
+function cargarContexto() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.HOJA_BITACORA);
+  return { equipos: getEquiposMaestra(), datos: sh.getRange('A5:N504').getValues() };
+}
+
+function filaVacia(v) {
+  return v.every((x, i) => i === 6 || x === '' || x === null); // G es fórmula, se ignora
+}
+
+function validarFila(row, avisar, ctx) {
+  ctx = ctx || cargarContexto();
   const ss = SpreadsheetApp.getActive();
   const sh = ss.getSheetByName(CONFIG.HOJA_BITACORA);
   const v = sh.getRange(row, 1, 1, 14).getValues()[0];
   const [fecha, evento, equipo, jornada, hi, hf, , tipo] = v;
   const errores = [];
-  const equipos = getEquiposMaestra();
+  const equipos = ctx.equipos;
 
+  // fila borrada/vacía: limpiar marca de error y salir
+  if (filaVacia(v)) {
+    sh.getRange(row, 1, 1, 14).setBackground('#FFFFFF');
+    sh.getRange(row, 1).clearNote();
+    return errores;
+  }
+
+  if (!(fecha instanceof Date) || isNaN(fecha.getTime())) errores.push('A Fecha debe ser una fecha válida (dd-mmm-yyyy).');
   if (!evento || String(evento).trim().length < 3) errores.push('B Evento obligatorio (mín. 3 letras).');
   if (!equipo || !equipos[String(equipo).trim()]) errores.push('C Equipo debe existir en Hoja 1 Maestra B5:B14.');
+  if (!jornada || !String(jornada).trim()) errores.push('D Jornada / Turno obligatoria.');
   if (hi === '' || hf === '' || isNaN(Number(hi)) || isNaN(Number(hf))) {
     errores.push('E/F Horómetros deben ser números.');
   } else {
     if (Number(hf) < Number(hi)) errores.push(`F Final (${hf}) < Inicial (${hi}). Corrija.`);
     if (Number(hf) - Number(hi) > 24) errores.push(`G Horas del día = ${Number(hf) - Number(hi)} > 24. Revise jornada (use 2 filas si trabajó día+noche).`);
-    // avisar si retrocede vs último registrado del mismo equipo
-    const ultimo = ultimoFinalEquipo(String(equipo).trim(), row);
+    // avisar si retrocede vs último Final ANTERIOR (por fecha) del mismo equipo
+    const ultimo = ultimoFinalEquipo(String(equipo).trim(), row, fecha, ctx.datos);
     if (ultimo !== null && Number(hi) < ultimo) errores.push(`E Inicial (${hi}) menor que último Final registrado (${ultimo}) para ese equipo. Posible retroceso.`);
   }
 
@@ -117,30 +140,35 @@ function validarFila(row, avisar) {
   return errores;
 }
 
-function ultimoFinalEquipo(equipo, excluirFila) {
+// Máximo Final del mismo equipo en registros ANTERIORES a la fila evaluada:
+// fecha menor, o misma fecha en una fila de más arriba (ej. Día antes que Noche).
+// Así cargar registros atrasados (fecha antigua) no dispara un falso "retroceso".
+function ultimoFinalEquipo(equipo, excluirFila, fechaFila, datos) {
   if (!equipo) return null;
-  const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.HOJA_BITACORA);
-  const finales = sh.getRange('C5:F504').getValues();
+  if (!datos) datos = SpreadsheetApp.getActive().getSheetByName(CONFIG.HOJA_BITACORA).getRange('A5:N504').getValues();
+  const tFila = (fechaFila instanceof Date) ? fechaFila.getTime() : null;
   let max = null;
-  finales.forEach((r, i) => {
+  datos.forEach((r, i) => {
     const fila = 5 + i;
     if (fila === excluirFila) return;
-    if (String(r[0]).trim() === equipo && r[3] !== '' && !isNaN(Number(r[3]))) {
-      max = max === null ? Number(r[3]) : Math.max(max, Number(r[3]));
+    if (String(r[2]).trim() !== equipo || r[5] === '' || isNaN(Number(r[5]))) return;
+    if (tFila !== null && r[0] instanceof Date) {
+      const t = r[0].getTime();
+      if (t > tFila || (t === tFila && fila > excluirFila)) return; // posterior: no cuenta
     }
+    max = max === null ? Number(r[5]) : Math.max(max, Number(r[5]));
   });
   return max;
 }
 
 function validarTodo() {
   let malas = 0;
-  for (let r = 5; r <= 504; r++) {
-    const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.HOJA_BITACORA);
-    const fila = sh.getRange(r, 1, 1, 14).getValues()[0];
-    if (fila.every(x => x === '' || x === null)) continue; // fila vacía se omite
-    if (validarFila(r, false).length) malas++;
-  }
-  SpreadsheetApp.getUi().alert(malas === 0 ? '✅ Bitácora sin errores.' : `⚠ ${malas} fila(s) con error (pintadas rojo). Revise columna B/C/E/F.`);
+  const ctx = cargarContexto();
+  ctx.datos.forEach((fila, i) => {
+    if (filaVacia(fila)) return; // fila vacía se omite
+    if (validarFila(5 + i, false, ctx).length) malas++;
+  });
+  SpreadsheetApp.getUi().alert(malas === 0 ? '✅ Bitácora sin errores.' : `⚠ ${malas} fila(s) con error (pintadas rojo). Revise columnas A-F (ver nota en columna A).`);
 }
 
 // ============ ALERTAS HORAS RESTANTES ============
@@ -192,7 +220,9 @@ function enviarWhatsApp(texto) {
     + '&text=' + encodeURIComponent(texto.substring(0, 1500))
     + '&apikey=' + encodeURIComponent(CONFIG.WHATSAPP_APIKEY);
   try {
-    UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    const code = resp.getResponseCode();
+    if (code !== 200) Logger.log('WhatsApp respondió HTTP ' + code + ': ' + resp.getContentText().substring(0, 300));
   } catch (err) {
     Logger.log('Error WhatsApp: ' + err);
   }
